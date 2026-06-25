@@ -1,0 +1,30 @@
+# Load necessary libraries
+library(readxl)
+library(writexl)
+
+# Load Data
+data <- read_excel("E:/8th Semester/Research/Thesis Result/Correlation/Output.xlsx", sheet = "Sheet2")
+
+# Fit Linear Regression Model
+model <- lm(`Total Area` ~ Year, data = data)
+summary_model <- summary(model)
+
+# Extract regression results
+slope <- coef(model)["Year"]
+intercept <- coef(model)["(Intercept)"]
+r_squared <- summary_model$r.squared
+
+# Create & Save the Plot
+png("Urban_Growth_Trend.png", width = 800, height = 600)
+plot(data$Year, data$`Total Area`, main = "Urban Area Growth (1990–2024)",
+     xlab = "Year", ylab = "Urban Area (km²)", pch = 19, col = "blue")
+abline(model, col = "red", lwd = 2)
+dev.off()
+
+# Export Regression Results to Excel
+results <- data.frame(
+  Metric = c("Slope (km²/year)", "Intercept", "R-squared"),
+  Value = c(round(slope, 2), round(intercept, 2), round(r_squared, 3))
+)
+
+write_xlsx(results, "Urban_Growth_Regression_Results.xlsx")
