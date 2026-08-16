@@ -1,30 +1,120 @@
-# Load necessary libraries
+
+# Comparative Urban Growth Modeling: OLS Linear vs. Exponential Regression
+# Case Study: Dhaka Urban Expansion (1990–2025)
+
+# Load libraries
 library(readxl)
 library(writexl)
+library(ggplot2)
+library(broom)
+library(dplyr)
 
-# Load Data
-data <- read_excel("E:/8th Semester/Research/Thesis Result/Correlation/Output.xlsx", sheet = "Sheet2")
 
-# Fit Linear Regression Model
-model <- lm(`Total Area` ~ Year, data = data)
-summary_model <- summary(model)
+# 1. File Paths Setup
 
-# Extract regression results
-slope <- coef(model)["Year"]
-intercept <- coef(model)["(Intercept)"]
-r_squared <- summary_model$r.squared
+data_path   <- "E:/8th Semester/Research/Thesis Result/Data/urban_Growth.xlsx"
+out_dir     <- dirname(data_path)
+plot_out    <- file.path(out_dir, "Urban_Growth_Models.png")
+excel_out   <- file.path(out_dir, "Model_Statistics_with_SE.xlsx")
 
-# Create & Save the Plot
-png("Urban_Growth_Trend.png", width = 800, height = 600)
-plot(data$Year, data$`Total Area`, main = "Urban Area Growth (1990–2024)",
-     xlab = "Year", ylab = "Urban Area (km²)", pch = 19, col = "blue")
-abline(model, col = "red", lwd = 2)
-dev.off()
 
-# Export Regression Results to Excel
-results <- data.frame(
-  Metric = c("Slope (km²/year)", "Intercept", "R-squared"),
-  Value = c(round(slope, 2), round(intercept, 2), round(r_squared, 3))
+# 2. Data Ingestion and Preparation
+
+df <- read_excel(data_path)
+
+# Standardize column naming
+colnames(df)[2] <- "Total_Area"
+
+df <- df %>%
+  mutate(
+    Year = as.numeric(Year),
+    Total_Area = as.numeric(Total_Area)
+  ) %>%
+  filter(!is.na(Year), !is.na(Total_Area))
+
+
+# 3. Model Fitting (Linear & Exponential)
+
+# Model 1: OLS Linear Regression
+model_linear <- lm(Total_Area ~ Year, data = df)
+summary_linear <- summary(model_linear)
+
+# Model 2: Exponential Regression (Log-Transformed Dependent Variable)
+model_exp <- lm(log(Total_Area) ~ Year, data = df)
+summary_exp <- summary(model_exp)
+
+
+# 4. Statistical Extraction & Table Generation
+
+stats_linear <- glance(model_linear)
+stats_exp    <- glance(model_exp)
+
+coef_linear  <- tidy(model_linear)
+coef_exp     <- tidy(model_exp)
+
+year_coef_linear <- coef_linear %>% filter(term == "Year")
+year_coef_exp    <- coef_exp %>% filter(term == "Year")
+
+results_table <- tibble(
+  Model                   = c("OLS Linear Regression", "Exponential Model"),
+  Coefficient_Growth_Rate = c(round(year_coef_linear$estimate, 4), round(year_coef_exp$estimate, 4)),
+  Standard_Error          = c(round(year_coef_linear$std.error, 4), round(year_coef_exp$std.error, 4)),
+  R_Squared               = c(round(stats_linear$r.squared, 3), round(stats_exp$r.squared, 3)),
+  Adjusted_R_Squared      = c(round(stats_linear$adj.r.squared, 3), round(stats_exp$adj.r.squared, 3)),
+  Model_P_Value           = c(formatC(stats_linear$p.value, format = "e", digits = 2),
+                              formatC(stats_exp$p.value, format = "e", digits = 2))
 )
 
-write_xlsx(results, "Urban_Growth_Regression_Results.xlsx")
+# Export metrics to Excel
+write_xlsx(results_table, excel_out)
+
+
+# 5. Prediction Grid & Comparative Visualization
+
+r2_lin <- round(summary_linear$r.squared, 3)
+r2_exp <- round(summary_exp$r.squared, 3)
+
+smooth_years <- tibble(Year = seq(min(df$Year), max(df$Year), length.out = 100))
+smooth_years$Linear_Pred <- predict(model_linear, newdata = smooth_years)
+smooth_years$Exp_Pred    <- exp(predict(model_exp, newdata = smooth_years))
+
+growth_plot <- ggplot() +
+  # Linear Fit (Dashed Gray)
+  geom_line(data = smooth_years, aes(x = Year, y = Linear_Pred, color = "OLS Linear"), 
+            linetype = "dashed", linewidth = 1) +
+  # Exponential Fit (Solid Red)
+  geom_line(data = smooth_years, aes(x = Year, y = Exp_Pred, color = "Exponential"), 
+            linewidth = 1.2) +
+  # Observed Historical Points
+  geom_point(data = df, aes(x = Year, y = Total_Area), 
+             color = "midnightblue", size = 3.5) +
+  labs(
+    title = "Classified Urban Area Expansion of Dhaka (1990–2025)",
+    subtitle = paste0("Model Comparison: Linear (R² = ", r2_lin, ") vs. Exponential (R² = ", r2_exp, ")"),
+    x = "Year",
+    y = "Total Urban Area (sq. km)"
+  ) +
+  scale_color_manual(
+    name = "Growth Model", 
+    values = c("OLS Linear" = "gray50", "Exponential" = "red")
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    plot.title = element_text(face = "bold", size = 14),
+    plot.subtitle = element_text(size = 11, color = "gray30"),
+    axis.title = element_text(face = "bold"),
+    legend.position = c(0.18, 0.82),
+    legend.background = element_rect(fill = "white", color = "gray70", linewidth = 0.5),
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.background = element_rect(fill = "white", color = NA)
+  )
+
+# Export high-resolution graphic
+ggsave(plot_out, plot = growth_plot, width = 8, height = 5, dpi = 300)
+
+
+# Completion Message
+
+cat("\n Processing complete. Outputs saved successfully:\n")
+cat(" - Model Statistics Table:", excel_out, "\n")
+cat(" - Comparative Growth Chart:", plot_out, "\n")
